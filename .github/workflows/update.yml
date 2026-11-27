@@ -1,0 +1,55 @@
+
+name: Update Economic Data
+
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: economic-data-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check Python script
+        run: python -m py_compile scripts/update_ecos.py
+
+      - name: Collect ECOS economic data
+        id: collect
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          if [ -z "$ECOS_API_KEY" ]; then
+            echo "::warning::ECOS API key is not registered yet."
+            exit 0
+          fi
+
+          python scripts/update_ecos.py
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save updated data
+        if: steps.collect.outputs.updated == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update economic data"
+            git push
+          fi
